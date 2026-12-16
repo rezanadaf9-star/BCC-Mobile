@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { canUse, bottomNav, dailyRail, loginEmail, istDayRange, enabledFrom, parseStudentId, isTodayHomework, isTodayNote, QUIZ_BACKGROUND_GRACE_MS } from '../src/core/features.ts';
+const mk = (f: string[], att = true, s15 = false) => ({ enabled: new Set(f), attendanceGlobal: att, super15: s15 });
+let n = 0; const t = (name: string, fn: () => void) => { fn(); n++; console.log('ok -', name); };
+
+t('nav: all three learning features', () => assert.deepEqual(bottomNav(mk(['lectures', 'homework', 'notes', 'marks'])), ['lectures', 'homework', 'notes']));
+t('nav: lectures disabled -> marks fills slot, no blanks', () => assert.deepEqual(bottomNav(mk(['homework', 'notes', 'marks'])), ['homework', 'notes', 'marks']));
+t('nav: nothing learning -> marks/attendance/fees', () => assert.deepEqual(bottomNav(mk(['marks', 'attendance', 'fees'])), ['marks', 'attendance', 'fees']));
+t('nav: nothing enabled -> empty (only Home+More)', () => assert.deepEqual(bottomNav(mk([])), []));
+t('attendance needs global flag AND class flag', () => { assert.equal(canUse(mk(['attendance'], false), 'attendance'), false); assert.equal(canUse(mk([], true), 'attendance'), false); assert.equal(canUse(mk(['attendance'], true), 'attendance'), true); });
+t('Group Discussion hidden even when class flag is on', () => assert.equal(canUse(mk(['group_discussion'], true, true), 'group_discussion'), false));
+t('AI Tutor follows ordinary class flag (not Super-15-only)', () => { assert.equal(canUse(mk(['ai_tutor']), 'ai_tutor'), true); assert.equal(canUse(mk([]), 'ai_tutor'), false); assert.equal(canUse(mk(['ai_tutor'], true, true), 'ai_tutor'), true); });
+t('Super 15 only for members', () => { assert.equal(canUse(mk([]), 'super15'), false); assert.equal(canUse(mk([], true, true), 'super15'), true); });
+t('rail adapts, order fixed', () => assert.deepEqual(dailyRail(mk(['quizzes', 'lectures'])), ['lectures', 'quizzes']));
+t('student login email', () => assert.equal(loginEmail('student', ' 26BCC1001 '), '26bcc1001@students.bcc-portal.invalid'));
+t('teacher login needs email', () => { assert.throws(() => loginEmail('teacher', 'T001')); assert.equal(loginEmail('teacher', 'A@B.com'), 'a@b.com'); });
+t('enabledFrom ignores false', () => assert.deepEqual([...enabledFrom({ lectures: true, notes: false })], ['lectures']));
+t('IST day range is 24h and starts 18:30Z', () => { const [s, e] = istDayRange(Date.parse('2026-12-12T10:00:00Z')); assert.equal(s, '2026-12-11T18:30:00.000Z'); assert.equal(e, '2026-12-12T18:30:00.000Z'); });
+t('student id 26BCC1001 parses: 2026, class 10, roll 1', () => assert.deepEqual(parseStudentId('26BCC1001'), { year: 2026, classNo: 10, roll: 1 }));
+t('student id: NU/LK/UK and 3-digit roll', () => { assert.equal(parseStudentId('26BCCNU05')!.classNo, -3); assert.equal(parseStudentId('26bccuk12')!.classNo, -1); assert.equal(parseStudentId('26BCC10105')!.roll, 105); });
+t('student id: rejects junk and class 13/00', () => { for (const x of ['', 'BCC1001', '26BCC1301', '26BCC0001', '26BCC10']) assert.equal(parseStudentId(x), null); });
+t('today homework = uploaded today OR due today', () => {
+  const now = Date.parse('2026-12-12T10:00:00Z'); // 12 Dec IST
+  assert.equal(isTodayHomework({ created_at: '2026-12-12T05:00:00.000Z' }, now), true);
+  assert.equal(isTodayHomework({ created_at: '2026-12-01T05:00:00.000Z', due_date: '2026-12-12' }, now), true);
+  assert.equal(isTodayHomework({ created_at: '2026-12-01T05:00:00.000Z', due_date: '2026-12-13' }, now), false);
+});
+t('today notes = uploaded today only', () => { const now = Date.parse('2026-12-12T10:00:00Z'); assert.equal(isTodayNote({ created_at: '2026-12-12T01:00:00.000Z' }, now), true); assert.equal(isTodayNote({ created_at: '2026-12-11T10:00:00.000Z' }, now), false); });
+t('quiz grace is 20 s', () => assert.equal(QUIZ_BACKGROUND_GRACE_MS, 20000));
+import { classify, parseHttps, ytId } from '../src/lib/materials.ts';
+import { mathText } from '../src/lib/math.ts';
+import { fmtIST, fmtDate, fmtTime, bccDay, monthLabel, shiftMonth, initials, inr } from '../src/lib/dates.ts';
+t('classify: YouTube link opens the in-app player', () => assert.deepEqual(classify({ youtube_url: 'https://youtu.be/dQw4w9WgXcQ' }), { kind: 'youtube', id: 'dQw4w9WgXcQ' }));
+t('classify: non-YouTube host in youtube_url is not trusted', () => assert.notEqual(classify({ youtube_url: 'https://evil.example/watch?v=dQw4w9WgXcQ' }).kind, 'youtube'));
+t('classify: Drive file becomes a preview embed', () => { const r = classify({ link_url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMn/view?usp=sharing' }) as any; assert.equal(r.kind, 'embed'); assert.ok(r.url.endsWith('/preview')); });
+t('classify: http (not https) link is rejected', () => assert.equal(classify({ link_url: 'http://example.com/x' }).kind, 'error'));
+t('classify: stored file -> file with extension and safe name', () => assert.deepEqual(classify({ title: 'Ch 1/2', file_path: 'notes/10/a.pdf', file_type: 'pdf' }), { kind: 'file', path: 'notes/10/a.pdf', ext: 'pdf', name: 'Ch 12.pdf' }));
+t('classify: nothing attached', () => assert.equal(classify({}).kind, 'none'));
+t('parseHttps only accepts https', () => { assert.equal(parseHttps('http://a.com'), null); assert.equal(parseHttps('https://A.com/x?y')!.host, 'a.com'); });
+t('ytId extracts the 11-character id', () => assert.equal(ytId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5'), 'dQw4w9WgXcQ'));
+t('math: fraction, square and root', () => { assert.equal(mathText([{ tag: 'mfrac', children: [{ tag: 'mn', text: '1' }, { tag: 'mn', text: '2' }] }]), '1⁄2'); assert.equal(mathText([{ tag: 'msup', children: [{ tag: 'mi', text: 'x' }, { tag: 'mn', text: '2' }] }]), 'x²'); assert.equal(mathText([{ tag: 'msqrt', children: [{ tag: 'mn', text: '9' }] }]), '√(9)'); });
+t('math: depth is capped (no runaway recursion)', () => { let n: any = { tag: 'mn', text: '1' }; for (let i = 0; i < 40; i++) n = { tag: 'mrow', children: [n] }; assert.equal(mathText([n]), ''); });
+t('dates: India time formatting matches the website', () => { assert.equal(fmtDate('2026-10-19T04:00:00.000Z'), '19-Oct-2026'); assert.equal(fmtTime('2026-10-19T04:00:00.000Z'), '9:30 am'); assert.equal(fmtIST('2026-10-19T04:00:00.000Z'), '19-Oct-2026, 9:30 am'); });
+t('dates: bccDay rolls over at 18:30 UTC', () => { assert.equal(bccDay(Date.parse('2026-12-12T18:29:00Z')), '2026-12-12'); assert.equal(bccDay(Date.parse('2026-12-12T18:31:00Z')), '2026-12-13'); });
+t('dates: month helpers and misc', () => { assert.equal(monthLabel('2026-12'), 'Dec 2026'); assert.equal(shiftMonth('2026-01', -1), '2025-12'); assert.equal(initials('Md Jakariya'), 'MJ'); assert.equal(inr(1234.5), '₹1,234.5'); });
+console.log(`${n} tests passed`);

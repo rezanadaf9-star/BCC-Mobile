@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "927417717695",
+    "project_id": "brilliant-coaching-centr-ef15b",
+    "storage_bucket": "brilliant-coaching-centr-ef15b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:927417717695:android:399b49622b3e8202cec70a",
+        "android_client_info": {
+          "package_name": "in.bccbirpur.brilliantcoachingcentre"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB9TDmDf14k-zaUlTb2rehEsGAuyQGNpxY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
