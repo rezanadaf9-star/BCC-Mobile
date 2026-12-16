@@ -1,28 +1,35 @@
-
-name: BCC Android APK Build
+name: Build Android APK
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
+    inputs:
+      profile:
+        description: "EAS build profile"
+        type: choice
+        default: preview
+        options:
+          - preview       # standalone APK (JS inside), best for plain phone testing
+          - development   # development client APK (needs `npm start` dev server)
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: Verify and Build BCC APK
     runs-on: ubuntu-latest
-
+    timeout-minutes: 60
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
 
-      - name: Setup Expo EAS
+      - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
@@ -31,13 +38,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify application
+      - name: Quality checks (type check, tests, identity, lint)
         run: npm run verify
 
-      - name: Build Android APK
+      - name: Build APK on EAS
+        id: eas
         run: |
-          eas build \
-            --platform android \
-            --profile preview \
-            --non-interactive \
-            --no-wait
+          eas build --platform android --profile "${{ inputs.profile }}" --non-interactive --json > build.json
+          echo "url=$(jq -r '.[0].artifacts.buildUrl' build.json)" >> "$GITHUB_OUTPUT"
+          echo "page=$(jq -r '.[0].buildDetailsPageUrl' build.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Download APK
+        run: curl -fL "${{ steps.eas.outputs.url }}" -o bcc-${{ inputs.profile }}.apk
+
+      - name: Upload APK as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bcc-${{ inputs.profile }}-apk
+          path: bcc-${{ inputs.profile }}.apk
+          retention-days: 14
+
+      - name: Summary
+        run: |
+          echo "### BCC APK ready" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build page: ${{ steps.eas.outputs.page }}" >> "$GITHUB_STEP_SUMMARY"
